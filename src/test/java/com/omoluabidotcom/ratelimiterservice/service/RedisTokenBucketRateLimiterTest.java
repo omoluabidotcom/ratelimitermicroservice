@@ -18,6 +18,7 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -25,6 +26,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 
 @Testcontainers
 class RedisTokenBucketRateLimiterTest {
@@ -110,6 +112,67 @@ class RedisTokenBucketRateLimiterTest {
             assertThat(decisions.stream()
                     .filter(decision -> !decision.allowed())
                     .allMatch(decision -> decision.retryAfterMillis() == 1_000)).isTrue();
+        }
+    }
+
+    @Test
+    void handlesOneThousandConcurrentRequestsWithoutDuplicateApprovalsOrLostUpdates() throws Exception {
+        int burstCapacity = 400;
+        int requestsPerMinute = 60;
+        int totalRequests = 1_000;
+
+        Mockito.when(clientService.findById("high-concurrency-client"))
+                .thenReturn(client("high-concurrency-client", requestsPerMinute, burstCapacity));
+
+        RedisTokenBucketRateLimiter rateLimiter = new RedisTokenBucketRateLimiter(clientService, redisTemplate, clock);
+
+        CountDownLatch ready = new CountDownLatch(totalRequests);
+        CountDownLatch start = new CountDownLatch(1);
+        CountDownLatch done = new CountDownLatch(totalRequests);
+        List<Future<RateLimitDecision>> futures = new ArrayList<>();
+
+        try (ExecutorService executorService = Executors.newVirtualThreadPerTaskExecutor()) {
+            for (int i = 0; i < totalRequests; i++) {
+                futures.add(executorService.submit(() -> {
+                    ready.countDown();
+                    assertThat(start.await(5, TimeUnit.SECONDS)).isTrue();
+                    try {
+                        return rateLimiter.checkRateLimit("high-concurrency-client");
+                    } finally {
+                        done.countDown();
+                    }
+                }));
+            }
+
+            assertThat(ready.await(30, TimeUnit.SECONDS)).isTrue();
+            start.countDown();
+
+            await().atMost(20, TimeUnit.SECONDS).until(() -> done.getCount() == 0);
+
+            List<RateLimitDecision> decisions = new ArrayList<>(totalRequests);
+            for (Future<RateLimitDecision> future : futures) {
+                decisions.add(future.get(15, TimeUnit.SECONDS));
+            }
+
+            long allowedCount = decisions.stream().filter(RateLimitDecision::allowed).count();
+            long rejectedCount = decisions.stream().filter(decision -> !decision.allowed()).count();
+
+            assertThat(allowedCount).isEqualTo(burstCapacity);
+            assertThat(rejectedCount).isEqualTo(totalRequests - burstCapacity);
+
+            Set<Long> remainingValuesForAllowed = decisions.stream()
+                    .filter(RateLimitDecision::allowed)
+                    .map(RateLimitDecision::remainingTokens)
+                    .collect(java.util.stream.Collectors.toSet());
+
+            // Remaining token values must be exactly [0..burstCapacity-1] when each approval is unique.
+            assertThat(remainingValuesForAllowed).hasSize(burstCapacity);
+            assertThat(remainingValuesForAllowed).contains(0L, (long) burstCapacity - 1L);
+
+            RateLimitDecision afterBurst = rateLimiter.checkRateLimit("high-concurrency-client");
+            assertThat(afterBurst.allowed()).isFalse();
+            assertThat(afterBurst.remainingTokens()).isZero();
+            assertThat(afterBurst.retryAfterMillis()).isGreaterThan(0);
         }
     }
 
