@@ -15,6 +15,7 @@
 - Client quota management (`/clients` CRUD)
 - Local token bucket reference implementation
 - Redis-backed distributed token bucket with Lua-scripted atomic token consumption, refill, and expiration
+- Rate limit check API: `POST /rate-limit/check`
 
 ## Profiles
 
@@ -58,7 +59,11 @@ curl http://localhost:8080/actuator/health
 - Redis: `localhost:6379`
 - Kafka: `localhost:9092`
 
-## Notes
+## Example Rate Limit Check
 
-This milestone intentionally focuses on bootstrapping only. Domain modeling, rate-limiting algorithms, Redis Lua logic, and APIs are introduced in later milestones.
+```powershell
+curl -X POST "http://localhost:8080/rate-limit/check" `
+  -H "Content-Type: application/json" `
+  -d '{"clientId":"client-a","requestId":"req-1","timestamp":"2026-07-18T12:00:00Z"}'
+```
 

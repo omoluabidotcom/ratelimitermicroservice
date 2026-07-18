@@ -1,6 +1,7 @@
 package com.omoluabidotcom.ratelimiterservice.service;
 
 import com.omoluabidotcom.ratelimiterservice.domain.Client;
+import com.omoluabidotcom.ratelimiterservice.exception.ClientDisabledException;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -38,6 +39,10 @@ public class RedisTokenBucketRateLimiter {
 
     public RateLimitDecision checkRateLimit(String clientId) {
         Client client = clientService.findById(clientId);
+        if (!Boolean.TRUE.equals(client.getEnabled())) {
+            throw new ClientDisabledException(clientId);
+        }
+
         Instant now = clock.instant();
         long ttlMillis = calculateTtlMillis(client);
 

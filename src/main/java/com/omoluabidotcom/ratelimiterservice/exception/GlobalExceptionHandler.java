@@ -27,6 +27,11 @@ public class GlobalExceptionHandler {
         return buildResponse(HttpStatus.CONFLICT, ex.getMessage(), request, List.of());
     }
 
+    @ExceptionHandler(ClientDisabledException.class)
+    public ResponseEntity<ApiErrorResponse> handleForbidden(ClientDisabledException ex, HttpServletRequest request) {
+        return buildResponse(HttpStatus.FORBIDDEN, ex.getMessage(), request, List.of());
+    }
+
     @ExceptionHandler(InvalidClientRequestException.class)
     public ResponseEntity<ApiErrorResponse> handleBadRequest(InvalidClientRequestException ex, HttpServletRequest request) {
         return buildResponse(HttpStatus.BAD_REQUEST, ex.getMessage(), request, List.of());
