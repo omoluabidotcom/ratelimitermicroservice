@@ -1,7 +1,5 @@
 # Rate Limiter Service
 
-Milestone 1 bootstrap for a distributed rate limiter platform.
-
 ## What Is Included
 
 - Spring Boot 4.1.0 application (Java 21, Maven)
@@ -14,6 +12,9 @@ Milestone 1 bootstrap for a distributed rate limiter platform.
 - Spring profiles (`dev`, `test`, `prod`)
 - Actuator health endpoint (`/actuator/health`)
 - Baseline externalized configuration via environment variables
+- Client quota management (`/clients` CRUD)
+- Local token bucket reference implementation
+- Redis-backed distributed token bucket with Lua-scripted atomic token consumption, refill, and expiration
 
 ## Profiles
 
@@ -53,7 +54,7 @@ curl http://localhost:8080/actuator/health
 
 - Kafka UI: `http://localhost:8085`
 - Redis Commander: `http://localhost:8086`
-- PostgreSQL: `localhost:5432`
+- PostgreSQL: `localhost:5433`
 - Redis: `localhost:6379`
 - Kafka: `localhost:9092`
 

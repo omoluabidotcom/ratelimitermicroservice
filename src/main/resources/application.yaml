@@ -5,6 +5,10 @@ spring:
     url: jdbc:postgresql://localhost:5433/ratelimiter
     username: ratelimiter
     password: ratelimiter
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
   jpa:
     hibernate:
       ddl-auto: update
