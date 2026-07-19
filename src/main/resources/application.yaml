@@ -42,6 +42,13 @@ app:
       group-id: ${APPROVED_REQUESTS_CONSUMER_GROUP:billing-consumer}
     topics:
       approved-requests: ${APPROVED_REQUESTS_TOPIC:approved-requests}
+  rate-limit:
+    fail-safe:
+      enabled: true
+      emergency-requests-per-minute: 10
+      emergency-burst-capacity: 5
+      circuit-breaker-failure-threshold: 3
+      circuit-breaker-open-duration: 10s
 
 management:
   endpoints:
