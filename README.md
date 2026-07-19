@@ -16,6 +16,7 @@
 - Local token bucket reference implementation
 - Redis-backed distributed token bucket with Lua-scripted atomic token consumption, refill, and expiration
 - Rate limit check API: `POST /rate-limit/check`
+- Asynchronous Kafka publishing for approved checks (`approved-requests` topic)
 
 ## Profiles
 
