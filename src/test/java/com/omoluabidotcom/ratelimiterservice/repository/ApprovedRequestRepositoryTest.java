@@ -8,6 +8,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.test.context.ActiveProfiles;
 
 import java.time.Instant;
+import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -21,22 +22,24 @@ class ApprovedRequestRepositoryTest {
 
     @Test
     void savesApprovedRequest() {
-        ApprovedRequest approvedRequest = approvedRequestRepository.save(approvedRequest("request-repo-1"));
+        String requestId = "request-repo-" + UUID.randomUUID();
+        ApprovedRequest approvedRequest = approvedRequestRepository.save(approvedRequest(requestId));
 
         ApprovedRequest loaded = approvedRequestRepository.findById(approvedRequest.getId()).orElseThrow();
 
         assertThat(loaded.getClientId()).isEqualTo("client-a");
-        assertThat(loaded.getRequestId()).isEqualTo("request-repo-1");
-        assertThat(loaded.getLatency()).isEqualTo(6);
-        assertThat(loaded.getRemainingTokens()).isEqualTo(40);
+        assertThat(loaded.getRequestId()).isEqualTo(requestId);
+        assertThat(loaded.getLatency()).isEqualTo(6L);
+        assertThat(loaded.getRemainingTokens()).isEqualTo(40L);
         assertThat(loaded.getCreatedDate()).isNotNull();
     }
 
     @Test
     void enforcesUniqueRequestIdForDuplicateProtection() {
-        approvedRequestRepository.saveAndFlush(approvedRequest("request-repo-dup"));
+        String requestId = "request-repo-dup-" + UUID.randomUUID();
+        approvedRequestRepository.saveAndFlush(approvedRequest(requestId));
 
-        assertThatThrownBy(() -> approvedRequestRepository.saveAndFlush(approvedRequest("request-repo-dup")))
+        assertThatThrownBy(() -> approvedRequestRepository.saveAndFlush(approvedRequest(requestId)))
                 .isInstanceOf(DataIntegrityViolationException.class);
     }
 
@@ -50,4 +53,3 @@ class ApprovedRequestRepositoryTest {
         return approvedRequest;
     }
 }
-

@@ -2,14 +2,14 @@ package com.omoluabidotcom.ratelimiterservice.service;
 
 import com.omoluabidotcom.ratelimiterservice.domain.Client;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.testcontainers.DockerClientFactory;
 import org.testcontainers.containers.GenericContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.utility.DockerImageName;
 
 import java.time.Clock;
@@ -28,25 +28,28 @@ import java.util.concurrent.TimeUnit;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
-@Testcontainers
 class RedisTokenBucketRateLimiterTest {
-
-    @Container
-    private static final GenericContainer<?> REDIS = new GenericContainer<>(DockerImageName.parse("redis:7-alpine"))
-            .withExposedPorts(6379);
 
     private ClientService clientService;
     private ClientConfigurationCache clientConfigurationCache;
     private MutableClock clock;
     private LettuceConnectionFactory connectionFactory;
     private StringRedisTemplate redisTemplate;
+    private GenericContainer<?> redisContainer;
 
     @BeforeEach
     void setUp() {
+        Assumptions.assumeTrue(DockerClientFactory.instance().isDockerAvailable(), "Docker is not available");
+
         clientService = Mockito.mock(ClientService.class);
         clientConfigurationCache = new ClientConfigurationCache();
         clock = new MutableClock(Instant.parse("2026-07-18T00:00:00Z"));
-        connectionFactory = new LettuceConnectionFactory(REDIS.getHost(), REDIS.getMappedPort(6379));
+
+        redisContainer = new GenericContainer<>(DockerImageName.parse("redis:7-alpine"))
+                .withExposedPorts(6379);
+        redisContainer.start();
+
+        connectionFactory = new LettuceConnectionFactory(redisContainer.getHost(), redisContainer.getMappedPort(6379));
         connectionFactory.afterPropertiesSet();
         redisTemplate = new StringRedisTemplate(connectionFactory);
         redisTemplate.afterPropertiesSet();
@@ -57,6 +60,10 @@ class RedisTokenBucketRateLimiterTest {
         if (connectionFactory != null) {
             connectionFactory.getConnection().serverCommands().flushAll();
             connectionFactory.destroy();
+        }
+
+        if (redisContainer != null) {
+            redisContainer.stop();
         }
     }
 

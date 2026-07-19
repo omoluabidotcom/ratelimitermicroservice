@@ -9,7 +9,6 @@
   - Kafka (KRaft)
   - Kafka UI
   - Redis Commander
-- Spring profiles (`dev`, `test`, `prod`)
 - Actuator health endpoint (`/actuator/health`)
 - Baseline externalized configuration via environment variables
 - Client quota management (`/clients` CRUD)
@@ -17,7 +16,8 @@
 - Redis-backed distributed token bucket with Lua-scripted atomic token consumption, refill, and expiration
 - Rate limit check API: `POST /rate-limit/check`
 - Asynchronous Kafka publishing for approved checks (`approved-requests` topic)
-
+- Analytics APIs: `/analytics/client/{id}`, `/analytics/trends`, `/analytics/summary`
+- Vaadin dashboard (`/dashboard`)
 ## Profiles
 
 - `dev` (default): Docker Compose integration enabled
