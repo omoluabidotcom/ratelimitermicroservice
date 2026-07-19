@@ -3,6 +3,7 @@ package com.omoluabidotcom.ratelimiterservice.config;
 import com.omoluabidotcom.ratelimiterservice.event.ApprovedRequestEvent;
 import org.apache.kafka.clients.producer.ProducerConfig;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.CommandLineRunner;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.kafka.core.DefaultKafkaProducerFactory;
@@ -32,5 +33,13 @@ public class KafkaConfiguration {
     KafkaTemplate<String, ApprovedRequestEvent> kafkaTemplate(
             ProducerFactory<String, ApprovedRequestEvent> producerFactory) {
         return new KafkaTemplate<>(producerFactory);
+    }
+
+    @Bean
+    public CommandLineRunner initializeKafkaTemplate(KafkaTemplate<String, ApprovedRequestEvent> kafkaTemplate) {
+        return args -> {
+            // Warm up KafkaTemplate at app startup (not during first request)
+//            LOG.info("KafkaTemplate initialized at startup");
+        };
     }
 }

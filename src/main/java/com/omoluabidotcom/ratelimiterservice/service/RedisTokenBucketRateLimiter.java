@@ -22,23 +22,32 @@ public class RedisTokenBucketRateLimiter {
     private final StringRedisTemplate redisTemplate;
     private final Clock clock;
     private final DefaultRedisScript<List> consumeTokenScript;
+    private final ClientConfigurationCache clientConfigurationCache;
 
     @Autowired
-    public RedisTokenBucketRateLimiter(ClientService clientService, StringRedisTemplate redisTemplate) {
-        this(clientService, redisTemplate, Clock.systemUTC());
+    public RedisTokenBucketRateLimiter(
+            ClientService clientService,
+            StringRedisTemplate redisTemplate,
+            ClientConfigurationCache clientConfigurationCache) {
+        this(clientService, redisTemplate, Clock.systemUTC(), clientConfigurationCache);
     }
 
-    RedisTokenBucketRateLimiter(ClientService clientService, StringRedisTemplate redisTemplate, Clock clock) {
+    RedisTokenBucketRateLimiter(
+            ClientService clientService,
+            StringRedisTemplate redisTemplate,
+            Clock clock,
+            ClientConfigurationCache clientConfigurationCache) {
         this.clientService = clientService;
         this.redisTemplate = redisTemplate;
         this.clock = clock;
+        this.clientConfigurationCache = clientConfigurationCache;
         this.consumeTokenScript = new DefaultRedisScript<>();
         this.consumeTokenScript.setLocation(new ClassPathResource("redis/token_bucket.lua"));
         this.consumeTokenScript.setResultType(List.class);
     }
 
     public RateLimitDecision checkRateLimit(String clientId) {
-        Client client = clientService.findById(clientId);
+        Client client = clientConfigurationCache.get(clientId, clientService::findById);
         if (!Boolean.TRUE.equals(client.getEnabled())) {
             throw new ClientDisabledException(clientId);
         }

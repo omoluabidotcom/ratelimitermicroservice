@@ -15,16 +15,20 @@ import java.util.List;
 public class ClientService {
 
     private final ClientRepository clientRepository;
+    private final ClientConfigurationCache clientConfigurationCache;
 
-    public ClientService(ClientRepository clientRepository) {
+    public ClientService(ClientRepository clientRepository, ClientConfigurationCache clientConfigurationCache) {
         this.clientRepository = clientRepository;
+        this.clientConfigurationCache = clientConfigurationCache;
     }
 
     public Client create(Client client) {
         if (clientRepository.existsById(client.getClientId())) {
             throw new ClientAlreadyExistsException(client.getClientId());
         }
-        return clientRepository.save(client);
+        Client savedClient = clientRepository.save(client);
+        clientConfigurationCache.put(savedClient);
+        return savedClient;
     }
 
     @Transactional(readOnly = true)
@@ -48,7 +52,9 @@ public class ClientService {
         existing.setRequestsPerMinute(updatedClient.getRequestsPerMinute());
         existing.setBurstCapacity(updatedClient.getBurstCapacity());
         existing.setEnabled(updatedClient.getEnabled());
-        return clientRepository.save(existing);
+        Client savedClient = clientRepository.save(existing);
+        clientConfigurationCache.put(savedClient);
+        return savedClient;
     }
 
     public void delete(String clientId) {
@@ -56,6 +62,7 @@ public class ClientService {
             throw new ClientNotFoundException(clientId);
         }
         clientRepository.deleteById(clientId);
+        clientConfigurationCache.evict(clientId);
     }
 }
 

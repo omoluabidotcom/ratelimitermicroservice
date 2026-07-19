@@ -17,7 +17,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class ClientServiceTest {
 
     private final ClientRepository clientRepository = Mockito.mock(ClientRepository.class);
-    private final ClientService clientService = new ClientService(clientRepository);
+    private final ClientConfigurationCache clientConfigurationCache = Mockito.mock(ClientConfigurationCache.class);
+    private final ClientService clientService = new ClientService(clientRepository, clientConfigurationCache);
 
     @Test
     void createRejectsDuplicateClient() {
@@ -27,6 +28,18 @@ class ClientServiceTest {
         assertThatThrownBy(() -> clientService.create(client))
                 .isInstanceOf(ClientAlreadyExistsException.class)
                 .hasMessageContaining("Client already exists");
+    }
+
+    @Test
+    void createUpdatesClientConfigurationCache() {
+        Client client = validClient("client-create");
+        Mockito.when(clientRepository.existsById("client-create")).thenReturn(false);
+        Mockito.when(clientRepository.save(client)).thenReturn(client);
+
+        Client result = clientService.create(client);
+
+        assertThat(result).isSameAs(client);
+        Mockito.verify(clientConfigurationCache).put(client);
     }
 
     @Test
@@ -56,6 +69,7 @@ class ClientServiceTest {
         assertThat(result.getRequestsPerMinute()).isEqualTo(120);
         assertThat(result.getBurstCapacity()).isEqualTo(240);
         assertThat(result.getEnabled()).isFalse();
+        Mockito.verify(clientConfigurationCache).put(result);
     }
 
     @Test
@@ -81,6 +95,16 @@ class ClientServiceTest {
         assertThatThrownBy(() -> clientService.delete("missing-client"))
                 .isInstanceOf(ClientNotFoundException.class)
                 .hasMessageContaining("Client not found");
+    }
+
+    @Test
+    void deleteEvictsClientFromConfigurationCache() {
+        Mockito.when(clientRepository.existsById("client-delete")).thenReturn(true);
+
+        clientService.delete("client-delete");
+
+        Mockito.verify(clientRepository).deleteById("client-delete");
+        Mockito.verify(clientConfigurationCache).evict("client-delete");
     }
 
     private static Client validClient(String clientId) {

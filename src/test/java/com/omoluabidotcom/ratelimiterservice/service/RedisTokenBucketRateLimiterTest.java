@@ -36,6 +36,7 @@ class RedisTokenBucketRateLimiterTest {
             .withExposedPorts(6379);
 
     private ClientService clientService;
+    private ClientConfigurationCache clientConfigurationCache;
     private MutableClock clock;
     private LettuceConnectionFactory connectionFactory;
     private StringRedisTemplate redisTemplate;
@@ -43,6 +44,7 @@ class RedisTokenBucketRateLimiterTest {
     @BeforeEach
     void setUp() {
         clientService = Mockito.mock(ClientService.class);
+        clientConfigurationCache = new ClientConfigurationCache();
         clock = new MutableClock(Instant.parse("2026-07-18T00:00:00Z"));
         connectionFactory = new LettuceConnectionFactory(REDIS.getHost(), REDIS.getMappedPort(6379));
         connectionFactory.afterPropertiesSet();
@@ -62,8 +64,8 @@ class RedisTokenBucketRateLimiterTest {
     void usesRedisToShareBucketStateAcrossServiceInstances() {
         Mockito.when(clientService.findById("shared-client")).thenReturn(client("shared-client", 60, 2));
 
-        RedisTokenBucketRateLimiter firstInstance = new RedisTokenBucketRateLimiter(clientService, redisTemplate, clock);
-        RedisTokenBucketRateLimiter secondInstance = new RedisTokenBucketRateLimiter(clientService, redisTemplate, clock);
+        RedisTokenBucketRateLimiter firstInstance = new RedisTokenBucketRateLimiter(clientService, redisTemplate, clock, clientConfigurationCache);
+        RedisTokenBucketRateLimiter secondInstance = new RedisTokenBucketRateLimiter(clientService, redisTemplate, clock, clientConfigurationCache);
 
         RateLimitDecision first = firstInstance.checkRateLimit("shared-client");
         RateLimitDecision second = secondInstance.checkRateLimit("shared-client");
@@ -80,7 +82,7 @@ class RedisTokenBucketRateLimiterTest {
     @Test
     void consumesTokensAtomicallyUnderConcurrentRequests() throws Exception {
         Mockito.when(clientService.findById("concurrent-client")).thenReturn(client("concurrent-client", 60, 10));
-        RedisTokenBucketRateLimiter rateLimiter = new RedisTokenBucketRateLimiter(clientService, redisTemplate, clock);
+        RedisTokenBucketRateLimiter rateLimiter = new RedisTokenBucketRateLimiter(clientService, redisTemplate, clock, clientConfigurationCache);
 
         int totalRequests = 20;
         CountDownLatch ready = new CountDownLatch(totalRequests);
@@ -124,7 +126,7 @@ class RedisTokenBucketRateLimiterTest {
         Mockito.when(clientService.findById("high-concurrency-client"))
                 .thenReturn(client("high-concurrency-client", requestsPerMinute, burstCapacity));
 
-        RedisTokenBucketRateLimiter rateLimiter = new RedisTokenBucketRateLimiter(clientService, redisTemplate, clock);
+        RedisTokenBucketRateLimiter rateLimiter = new RedisTokenBucketRateLimiter(clientService, redisTemplate, clock, clientConfigurationCache);
 
         CountDownLatch ready = new CountDownLatch(totalRequests);
         CountDownLatch start = new CountDownLatch(1);
@@ -179,7 +181,7 @@ class RedisTokenBucketRateLimiterTest {
     @Test
     void refillsTokensUsingRedisStateAndClockProgress() {
         Mockito.when(clientService.findById("refill-client")).thenReturn(client("refill-client", 60, 2));
-        RedisTokenBucketRateLimiter rateLimiter = new RedisTokenBucketRateLimiter(clientService, redisTemplate, clock);
+        RedisTokenBucketRateLimiter rateLimiter = new RedisTokenBucketRateLimiter(clientService, redisTemplate, clock, clientConfigurationCache);
 
         assertThat(rateLimiter.checkRateLimit("refill-client").allowed()).isTrue();
         assertThat(rateLimiter.checkRateLimit("refill-client").allowed()).isTrue();
@@ -199,14 +201,15 @@ class RedisTokenBucketRateLimiterTest {
     void appliesUpdatedQuotaConfigurationAcrossRedisBackedChecks() {
         Client original = client("updated-client", 60, 2);
         Client updated = client("updated-client", 120, 4);
-        Mockito.when(clientService.findById("updated-client")).thenReturn(original, original, updated, updated, updated);
-        RedisTokenBucketRateLimiter rateLimiter = new RedisTokenBucketRateLimiter(clientService, redisTemplate, clock);
+        Mockito.when(clientService.findById("updated-client")).thenReturn(original);
+        RedisTokenBucketRateLimiter rateLimiter = new RedisTokenBucketRateLimiter(clientService, redisTemplate, clock, clientConfigurationCache);
 
         assertThat(rateLimiter.checkRateLimit("updated-client").allowed()).isTrue();
         assertThat(rateLimiter.checkRateLimit("updated-client").allowed()).isTrue();
         assertThat(rateLimiter.checkRateLimit("updated-client").allowed()).isFalse();
 
         clock.advance(Duration.ofSeconds(1));
+        clientConfigurationCache.put(updated);
 
         RateLimitDecision afterQuotaUpdate = rateLimiter.checkRateLimit("updated-client");
         RateLimitDecision extraCapacity = rateLimiter.checkRateLimit("updated-client");
