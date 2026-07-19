@@ -16,6 +16,14 @@ spring:
       value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
       properties:
         spring.json.add.type.headers: false
+    consumer:
+      group-id: ${APPROVED_REQUESTS_CONSUMER_GROUP:billing-consumer}
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.springframework.kafka.support.serializer.JsonDeserializer
+      properties:
+        spring.json.value.default.type: com.omoluabidotcom.ratelimiterservice.event.ApprovedRequestEvent
+        spring.json.trusted.packages: com.omoluabidotcom.ratelimiterservice.event
   jpa:
     hibernate:
       ddl-auto: update
@@ -30,6 +38,8 @@ server:
 
 app:
   kafka:
+    consumer:
+      group-id: ${APPROVED_REQUESTS_CONSUMER_GROUP:billing-consumer}
     topics:
       approved-requests: ${APPROVED_REQUESTS_TOPIC:approved-requests}
 

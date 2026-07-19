@@ -29,6 +29,7 @@ public class RateLimitController {
         long responseTimeMillis = (System.nanoTime() - startNanos) / 1_000_000;
 
         if (decision.allowed()) {
+            System.out.println("Approved requestttttttttttttttttttttttttttttttttttttttt: " + request + " in " + responseTimeMillis + "ms");
             eventPublisher.publishApprovedRequest(new ApprovedRequestEvent(
                     request.clientId(),
                     request.requestId(),
