@@ -15,7 +15,6 @@ import org.springframework.stereotype.Service;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
-import java.util.concurrent.TimeUnit;
 
 @Service
 public class RedisTokenBucketRateLimiter {
@@ -33,6 +32,9 @@ public class RedisTokenBucketRateLimiter {
     private final RedisCircuitBreaker redisCircuitBreaker;
     private final LocalEmergencyTokenBucketRateLimiter localEmergencyTokenBucketRateLimiter;
     private final RateLimitMetrics metrics;
+    private final RateLimitCooldownCache cooldownCache;
+
+    // ── Primary Spring constructor ─────────────────────────────────────────────
 
     @Autowired
     public RedisTokenBucketRateLimiter(
@@ -40,18 +42,23 @@ public class RedisTokenBucketRateLimiter {
             StringRedisTemplate redisTemplate,
             ClientConfigurationCache clientConfigurationCache,
             FailSafeRateLimiterProperties failSafeProperties,
-            RateLimitMetrics metrics) {
-        this(clientService, redisTemplate, Clock.systemUTC(), clientConfigurationCache, failSafeProperties,
-                metrics);
+            RateLimitMetrics metrics,
+            RateLimitCooldownCache cooldownCache) {
+        this(clientService, redisTemplate, Clock.systemUTC(), clientConfigurationCache,
+                failSafeProperties, metrics, cooldownCache);
     }
+
+    // ── Test constructors (package-private) ───────────────────────────────────
 
     RedisTokenBucketRateLimiter(
             ClientService clientService,
             StringRedisTemplate redisTemplate,
             Clock clock,
             ClientConfigurationCache clientConfigurationCache) {
-        this(clientService, redisTemplate, clock, clientConfigurationCache, new FailSafeRateLimiterProperties(),
-                new RateLimitMetrics(new SimpleMeterRegistry()));
+        this(clientService, redisTemplate, clock, clientConfigurationCache,
+                new FailSafeRateLimiterProperties(),
+                new RateLimitMetrics(new SimpleMeterRegistry()),
+                new RateLimitCooldownCache());
     }
 
     RedisTokenBucketRateLimiter(
@@ -61,8 +68,11 @@ public class RedisTokenBucketRateLimiter {
             ClientConfigurationCache clientConfigurationCache,
             FailSafeRateLimiterProperties failSafeProperties) {
         this(clientService, redisTemplate, clock, clientConfigurationCache, failSafeProperties,
-                new RateLimitMetrics(new SimpleMeterRegistry()));
+                new RateLimitMetrics(new SimpleMeterRegistry()),
+                new RateLimitCooldownCache());
     }
+
+    // ── Full-parameter base constructor ───────────────────────────────────────
 
     RedisTokenBucketRateLimiter(
             ClientService clientService,
@@ -70,19 +80,23 @@ public class RedisTokenBucketRateLimiter {
             Clock clock,
             ClientConfigurationCache clientConfigurationCache,
             FailSafeRateLimiterProperties failSafeProperties,
-            RateLimitMetrics metrics) {
+            RateLimitMetrics metrics,
+            RateLimitCooldownCache cooldownCache) {
         this.clientService = clientService;
         this.redisTemplate = redisTemplate;
         this.clock = clock;
         this.clientConfigurationCache = clientConfigurationCache;
         this.failSafeProperties = failSafeProperties;
         this.metrics = metrics;
+        this.cooldownCache = cooldownCache;
         this.redisCircuitBreaker = new RedisCircuitBreaker(clock, failSafeProperties);
         this.localEmergencyTokenBucketRateLimiter = new LocalEmergencyTokenBucketRateLimiter(clock, failSafeProperties);
         this.consumeTokenScript = new DefaultRedisScript<>();
         this.consumeTokenScript.setLocation(new ClassPathResource("redis/token_bucket.lua"));
         this.consumeTokenScript.setResultType(List.class);
     }
+
+    // ── Public API ────────────────────────────────────────────────────────────
 
     public RateLimitDecision checkRateLimit(String clientId) {
         Client client = clientConfigurationCache.get(clientId, clientService::findById);
@@ -91,7 +105,7 @@ public class RedisTokenBucketRateLimiter {
         }
 
         if (!failSafeProperties.isEnabled()) {
-            return checkRateLimitWithRedis(clientId, client);
+            return checkWithCooldown(clientId, client);
         }
 
         if (!redisCircuitBreaker.allowRedisRequest()) {
@@ -99,7 +113,7 @@ public class RedisTokenBucketRateLimiter {
         }
 
         try {
-            RateLimitDecision decision = checkRateLimitWithRedis(clientId, client);
+            RateLimitDecision decision = checkWithCooldown(clientId, client);
             redisCircuitBreaker.recordSuccess();
             return decision;
         } catch (RuntimeException ex) {
@@ -110,11 +124,33 @@ public class RedisTokenBucketRateLimiter {
         }
     }
 
+    // ── Private helpers ───────────────────────────────────────────────────────
+
+    /**
+     * Fast-path: if this client is still in its rejection cooldown window, return
+     * a cached rejected decision without a Redis round-trip.  Otherwise delegate
+     * to Redis and update the cooldown on a new rejection.
+     */
+    private RateLimitDecision checkWithCooldown(String clientId, Client client) {
+        // L1 fast rejection: skip Redis while client is rate-limited
+        if (cooldownCache.isInCooldown(clientId)) {
+            return RateLimitDecision.rejected(0, 0);
+        }
+
+        RateLimitDecision decision = checkRateLimitWithRedis(clientId, client);
+
+        // Cache the rejection window so subsequent requests skip Redis
+        if (!decision.allowed()) {
+            cooldownCache.recordRejection(clientId, decision.retryAfterMillis());
+        }
+
+        return decision;
+    }
+
     private RateLimitDecision checkRateLimitWithRedis(String clientId, Client client) {
         Instant now = clock.instant();
         long ttlMillis = calculateTtlMillis(client);
 
-        long startNanos = System.nanoTime();
         List<?> result;
         try {
             result = redisTemplate.execute(
@@ -128,8 +164,6 @@ public class RedisTokenBucketRateLimiter {
         } catch (RuntimeException ex) {
             metrics.recordRedisFailure();
             throw ex;
-        } finally {
-            metrics.getRedisLatencyTimer().record(System.nanoTime() - startNanos, TimeUnit.NANOSECONDS);
         }
 
         if (result == null || result.size() != 3) {
@@ -157,5 +191,3 @@ public class RedisTokenBucketRateLimiter {
         return Long.parseLong(String.valueOf(value));
     }
 }
-
-

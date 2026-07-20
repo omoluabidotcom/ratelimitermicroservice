@@ -11,8 +11,6 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-import java.util.concurrent.TimeUnit;
-
 @RestController
 @RequestMapping("/rate-limit")
 public class RateLimitController {
@@ -32,28 +30,24 @@ public class RateLimitController {
 
     @PostMapping("/check")
     public RateLimitCheckResponse check(@Valid @RequestBody RateLimitCheckRequest request) {
-        long startNanos = System.nanoTime();
+        return metrics.getRequestLatencyTimer().record(() -> {
+            RateLimitDecision decision = rateLimiter.checkRateLimit(request.clientId());
 
-        RateLimitDecision decision = rateLimiter.checkRateLimit(request.clientId());
+            if (decision.allowed()) {
+                metrics.recordAllowed();
+                // Publish event asynchronously without waiting
+                eventPublisher.publishApprovedRequest(new ApprovedRequestEvent(
+                        request.clientId(),
+                        request.requestId(),
+                        request.timestamp().toString(),
+                        0L,
+                        decision.remainingTokens()
+                ));
+            } else {
+                metrics.recordRejected();
+            }
 
-        long elapsedNanos = System.nanoTime() - startNanos;
-        long responseTimeMillis = elapsedNanos / 1_000_000;
-        metrics.getRequestLatencyTimer().record(elapsedNanos, TimeUnit.NANOSECONDS);
-
-        if (decision.allowed()) {
-            metrics.recordAllowed();
-            eventPublisher.publishApprovedRequest(new ApprovedRequestEvent(
-                    request.clientId(),
-                    request.requestId(),
-                    request.timestamp().toString(),
-                    responseTimeMillis,
-                    decision.remainingTokens()
-            ));
-        } else {
-            metrics.recordRejected();
-        }
-
-        return new RateLimitCheckResponse(decision.allowed(), decision.remainingTokens(), decision.retryAfterMillis());
+            return new RateLimitCheckResponse(decision.allowed(), decision.remainingTokens(), decision.retryAfterMillis());
+        });
     }
 }
-

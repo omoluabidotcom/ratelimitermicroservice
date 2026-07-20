@@ -5,20 +5,43 @@ spring:
     url: jdbc:postgresql://localhost:5433/ratelimiter
     username: ratelimiter
     password: ratelimiter
+    hikari:
+      maximum-pool-size: 20
+      minimum-idle: 5
+      connection-timeout: 5000
+      idle-timeout: 900000
+      max-lifetime: 1800000
   data:
     redis:
       host: ${REDIS_HOST:localhost}
       port: ${REDIS_PORT:6379}
+      timeout: 2000ms
+      lettuce:
+        pool:
+          max-active: 128
+          max-idle: 32
+          min-idle: 8
+          max-wait: 1s
+        shutdown-timeout: 100ms
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
     producer:
       key-serializer: org.apache.kafka.common.serialization.StringSerializer
       value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
+      acks: 0
+      compression-type: snappy
+      batch-size: 65536
+      linger-ms: 20
+      buffer-memory: 67108864
+      retries: 0
       properties:
         spring.json.add.type.headers: false
+        linger.ms: 20
+        compression.type: snappy
     consumer:
       group-id: ${APPROVED_REQUESTS_CONSUMER_GROUP:billing-consumer}
       auto-offset-reset: earliest
+      max-poll-records: 500
       key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
       value-deserializer: org.springframework.kafka.support.serializer.JsonDeserializer
       properties:
@@ -27,14 +50,26 @@ spring:
   jpa:
     hibernate:
       ddl-auto: update
-#  flyway:
-#    enabled: true
-#    locations: classpath:db/migration
-#    baseline-on-migrate: false
-
-
+    properties:
+      hibernate.jdbc.batch_size: 20
+      hibernate.order_inserts: true
+      hibernate.order_updates: true
 server:
   port: ${SERVER_PORT:8080}
+  compression:
+    enabled: false
+  tomcat:
+    threads:
+      max: ${SERVER_TOMCAT_THREADS_MAX:500}
+      min-spare: ${SERVER_TOMCAT_THREADS_MIN_SPARE:50}
+    accept-count: ${SERVER_TOMCAT_ACCEPT_COUNT:50000}
+    max-connections: ${SERVER_TOMCAT_MAX_CONNECTIONS:50000}
+    processor-cache: 2000
+    max-http-post-size: 10485760
+    socket-properties:
+      direct-buffer-pool: true
+      so-recv-buf: 131072  # 128KB
+      so-send-buf: 131072  # 128KB
 
 app:
   kafka:
@@ -62,6 +97,11 @@ management:
     prometheus:
       enabled: true
   metrics:
+    enable:
+      jvm: false  # Disable expensive JVM metrics
+      process: false
+      system: false
+      tomcat: false
     tags:
       application: ${spring.application.name}
     distribution:

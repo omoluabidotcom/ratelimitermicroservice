@@ -15,6 +15,7 @@ import org.springframework.kafka.core.DefaultKafkaConsumerFactory;
 import org.springframework.kafka.core.DefaultKafkaProducerFactory;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.core.ProducerFactory;
+import org.springframework.kafka.listener.ContainerProperties;
 import org.springframework.kafka.support.serializer.JsonDeserializer;
 import org.springframework.kafka.support.serializer.JsonSerializer;
 
@@ -33,6 +34,12 @@ public class KafkaConfiguration {
         props.put(ProducerConfig.KEY_SERIALIZER_CLASS_CONFIG, StringSerializer.class);
         props.put(ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, JsonSerializer.class);
         props.put(JsonSerializer.ADD_TYPE_INFO_HEADERS, false);
+        props.put(ProducerConfig.ACKS_CONFIG, "0");  // Fire-and-forget
+        props.put(ProducerConfig.COMPRESSION_TYPE_CONFIG, "snappy");
+        props.put(ProducerConfig.BATCH_SIZE_CONFIG, 65536);
+        props.put(ProducerConfig.LINGER_MS_CONFIG, 20);
+        props.put(ProducerConfig.BUFFER_MEMORY_CONFIG, 67108864);
+        props.put(ProducerConfig.RETRIES_CONFIG, 0);
 
         return new DefaultKafkaProducerFactory<>(props);
     }
@@ -40,7 +47,9 @@ public class KafkaConfiguration {
     @Bean
     KafkaTemplate<String, ApprovedRequestEvent> kafkaTemplate(
             ProducerFactory<String, ApprovedRequestEvent> producerFactory) {
-        return new KafkaTemplate<>(producerFactory);
+        KafkaTemplate<String, ApprovedRequestEvent> template = new KafkaTemplate<>(producerFactory);
+        template.setDefaultTopic("approved-requests");
+        return template;
     }
 
     @Bean
@@ -56,6 +65,10 @@ public class KafkaConfiguration {
         props.put(ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG, JsonDeserializer.class);
         props.put(JsonDeserializer.VALUE_DEFAULT_TYPE, ApprovedRequestEvent.class.getName());
         props.put(JsonDeserializer.TRUSTED_PACKAGES, "com.omoluabidotcom.ratelimiterservice.event");
+        props.put(ConsumerConfig.MAX_POLL_RECORDS_CONFIG, 500);
+        props.put(ConsumerConfig.FETCH_MIN_BYTES_CONFIG, 10240);
+        props.put(ConsumerConfig.FETCH_MAX_WAIT_MS_CONFIG, 500);
+        props.put(ConsumerConfig.SESSION_TIMEOUT_MS_CONFIG, 30000);
 
         return new DefaultKafkaConsumerFactory<>(props);
     }
@@ -67,6 +80,10 @@ public class KafkaConfiguration {
         ConcurrentKafkaListenerContainerFactory<String, ApprovedRequestEvent> factory =
                 new ConcurrentKafkaListenerContainerFactory<>();
         factory.setConsumerFactory(approvedRequestConsumerFactory);
+        factory.setConcurrency(16);  // Process 16 partitions concurrently
+        factory.setBatchListener(true);  // Use batch listening for better throughput
+        factory.getContainerProperties().setAckMode(ContainerProperties.AckMode.BATCH);
+        factory.getContainerProperties().setPollTimeout(3000);
         return factory;
     }
 

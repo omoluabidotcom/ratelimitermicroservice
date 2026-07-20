@@ -96,7 +96,8 @@ class RedisTokenBucketRateLimiterTest {
         CountDownLatch start = new CountDownLatch(1);
         List<Future<RateLimitDecision>> futures = new ArrayList<>();
 
-        try (ExecutorService executorService = Executors.newFixedThreadPool(totalRequests)) {
+        ExecutorService executorService = Executors.newFixedThreadPool(totalRequests);
+        try {
             for (int i = 0; i < totalRequests; i++) {
                 futures.add(executorService.submit(() -> {
                     ready.countDown();
@@ -121,6 +122,8 @@ class RedisTokenBucketRateLimiterTest {
             assertThat(decisions.stream()
                     .filter(decision -> !decision.allowed())
                     .allMatch(decision -> decision.retryAfterMillis() == 1_000)).isTrue();
+        } finally {
+            executorService.shutdown();
         }
     }
 
@@ -140,7 +143,8 @@ class RedisTokenBucketRateLimiterTest {
         CountDownLatch done = new CountDownLatch(totalRequests);
         List<Future<RateLimitDecision>> futures = new ArrayList<>();
 
-        try (ExecutorService executorService = Executors.newVirtualThreadPerTaskExecutor()) {
+        ExecutorService executorService = Executors.newFixedThreadPool(64);
+        try {
             for (int i = 0; i < totalRequests; i++) {
                 futures.add(executorService.submit(() -> {
                     ready.countDown();
@@ -182,6 +186,8 @@ class RedisTokenBucketRateLimiterTest {
             assertThat(afterBurst.allowed()).isFalse();
             assertThat(afterBurst.remainingTokens()).isZero();
             assertThat(afterBurst.retryAfterMillis()).isGreaterThan(0);
+        } finally {
+            executorService.shutdown();
         }
     }
 
