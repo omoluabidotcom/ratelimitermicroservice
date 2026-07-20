@@ -2,6 +2,8 @@ package com.omoluabidotcom.ratelimiterservice.service;
 
 import com.omoluabidotcom.ratelimiterservice.domain.Client;
 import com.omoluabidotcom.ratelimiterservice.exception.ClientDisabledException;
+import com.omoluabidotcom.ratelimiterservice.metrics.RateLimitMetrics;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.core.io.ClassPathResource;
@@ -13,6 +15,7 @@ import org.springframework.stereotype.Service;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 
 @Service
 public class RedisTokenBucketRateLimiter {
@@ -29,14 +32,17 @@ public class RedisTokenBucketRateLimiter {
     private final FailSafeRateLimiterProperties failSafeProperties;
     private final RedisCircuitBreaker redisCircuitBreaker;
     private final LocalEmergencyTokenBucketRateLimiter localEmergencyTokenBucketRateLimiter;
+    private final RateLimitMetrics metrics;
 
     @Autowired
     public RedisTokenBucketRateLimiter(
             ClientService clientService,
             StringRedisTemplate redisTemplate,
             ClientConfigurationCache clientConfigurationCache,
-            FailSafeRateLimiterProperties failSafeProperties) {
-        this(clientService, redisTemplate, Clock.systemUTC(), clientConfigurationCache, failSafeProperties);
+            FailSafeRateLimiterProperties failSafeProperties,
+            RateLimitMetrics metrics) {
+        this(clientService, redisTemplate, Clock.systemUTC(), clientConfigurationCache, failSafeProperties,
+                metrics);
     }
 
     RedisTokenBucketRateLimiter(
@@ -44,7 +50,8 @@ public class RedisTokenBucketRateLimiter {
             StringRedisTemplate redisTemplate,
             Clock clock,
             ClientConfigurationCache clientConfigurationCache) {
-        this(clientService, redisTemplate, clock, clientConfigurationCache, new FailSafeRateLimiterProperties());
+        this(clientService, redisTemplate, clock, clientConfigurationCache, new FailSafeRateLimiterProperties(),
+                new RateLimitMetrics(new SimpleMeterRegistry()));
     }
 
     RedisTokenBucketRateLimiter(
@@ -53,11 +60,23 @@ public class RedisTokenBucketRateLimiter {
             Clock clock,
             ClientConfigurationCache clientConfigurationCache,
             FailSafeRateLimiterProperties failSafeProperties) {
+        this(clientService, redisTemplate, clock, clientConfigurationCache, failSafeProperties,
+                new RateLimitMetrics(new SimpleMeterRegistry()));
+    }
+
+    RedisTokenBucketRateLimiter(
+            ClientService clientService,
+            StringRedisTemplate redisTemplate,
+            Clock clock,
+            ClientConfigurationCache clientConfigurationCache,
+            FailSafeRateLimiterProperties failSafeProperties,
+            RateLimitMetrics metrics) {
         this.clientService = clientService;
         this.redisTemplate = redisTemplate;
         this.clock = clock;
         this.clientConfigurationCache = clientConfigurationCache;
         this.failSafeProperties = failSafeProperties;
+        this.metrics = metrics;
         this.redisCircuitBreaker = new RedisCircuitBreaker(clock, failSafeProperties);
         this.localEmergencyTokenBucketRateLimiter = new LocalEmergencyTokenBucketRateLimiter(clock, failSafeProperties);
         this.consumeTokenScript = new DefaultRedisScript<>();
@@ -95,14 +114,23 @@ public class RedisTokenBucketRateLimiter {
         Instant now = clock.instant();
         long ttlMillis = calculateTtlMillis(client);
 
-        List<?> result = redisTemplate.execute(
-                consumeTokenScript,
-                List.of(KEY_PREFIX + clientId),
-                String.valueOf(client.getBurstCapacity()),
-                String.valueOf(client.getRequestsPerMinute()),
-                String.valueOf(now.toEpochMilli()),
-                String.valueOf(ttlMillis)
-        );
+        long startNanos = System.nanoTime();
+        List<?> result;
+        try {
+            result = redisTemplate.execute(
+                    consumeTokenScript,
+                    List.of(KEY_PREFIX + clientId),
+                    String.valueOf(client.getBurstCapacity()),
+                    String.valueOf(client.getRequestsPerMinute()),
+                    String.valueOf(now.toEpochMilli()),
+                    String.valueOf(ttlMillis)
+            );
+        } catch (RuntimeException ex) {
+            metrics.recordRedisFailure();
+            throw ex;
+        } finally {
+            metrics.getRedisLatencyTimer().record(System.nanoTime() - startNanos, TimeUnit.NANOSECONDS);
+        }
 
         if (result == null || result.size() != 3) {
             throw new IllegalStateException("Redis token bucket script returned an invalid result");

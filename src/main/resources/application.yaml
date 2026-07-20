@@ -54,8 +54,18 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info
+        include: health,info,prometheus,metrics
   endpoint:
     health:
       probes:
         enabled: true
+    prometheus:
+      enabled: true
+  metrics:
+    tags:
+      application: ${spring.application.name}
+    distribution:
+      percentiles-histogram:
+        rate_limit_request_duration_seconds: true
+        rate_limit_redis_duration_seconds: true
+        rate_limit_kafka_publish_duration_seconds: true

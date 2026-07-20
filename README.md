@@ -18,6 +18,7 @@
 - Asynchronous Kafka publishing for approved checks (`approved-requests` topic)
 - Analytics APIs: `/analytics/client/{id}`, `/analytics/trends`, `/analytics/summary`
 - Vaadin dashboard (`/dashboard`)
+- Observability stack (Micrometer + Prometheus + Grafana)
 ## Profiles
 
 - `dev` (default): Docker Compose integration enabled
@@ -59,6 +60,23 @@ curl http://localhost:8080/actuator/health
 - PostgreSQL: `localhost:5433`
 - Redis: `localhost:6379`
 - Kafka: `localhost:9092`
+- Prometheus: `http://localhost:9090`
+- Grafana: `http://localhost:3000` (default: `admin` / `admin`)
+
+## Observability
+
+- Prometheus scrape target: `http://localhost:8080/actuator/prometheus`
+- Spring metrics endpoint: `http://localhost:8080/actuator/metrics`
+- Pre-provisioned Grafana dashboard: `Rate Limiter Service`
+
+Key custom metrics:
+
+- `rate_limit_request_duration_seconds` (request latency)
+- `rate_limit_redis_duration_seconds` (Redis Lua latency)
+- `rate_limit_kafka_publish_duration_seconds` (Kafka publish duration)
+- `rate_limit_requests_total{result="allowed|rejected"}` (success/reject rate)
+- `rate_limit_redis_failures_total`
+- `rate_limit_kafka_failures_total`
 
 ## Example Rate Limit Check
 
