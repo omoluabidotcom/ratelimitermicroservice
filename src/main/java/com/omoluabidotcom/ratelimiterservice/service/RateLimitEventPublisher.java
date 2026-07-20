@@ -6,6 +6,7 @@ import io.micrometer.core.instrument.Timer;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.stereotype.Service;
@@ -19,6 +20,7 @@ public class RateLimitEventPublisher {
     private final String approvedRequestsTopic;
     private final RateLimitMetrics metrics;
 
+    @Autowired
     public RateLimitEventPublisher(
             KafkaTemplate<String, ApprovedRequestEvent> kafkaTemplate,
             @Value("${app.kafka.topics.approved-requests}") String approvedRequestsTopic,
