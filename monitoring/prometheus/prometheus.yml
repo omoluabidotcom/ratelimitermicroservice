@@ -8,6 +8,9 @@ scrape_configs:
     static_configs:
       - targets:
           - host.docker.internal:8080
+          - rate-limiter-1:8080
+          - rate-limiter-2:8080
+          - rate-limiter-3:8080
     relabel_configs:
       - source_labels: [__address__]
         target_label: instance

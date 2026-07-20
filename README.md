@@ -19,13 +19,15 @@
 - Analytics APIs: `/analytics/client/{id}`, `/analytics/trends`, `/analytics/summary`
 - Vaadin dashboard (`/dashboard`)
 - Observability stack (Micrometer + Prometheus + Grafana)
-## Profiles
 
-- `dev` (default): Docker Compose integration enabled
-- `test`: Docker Compose integration disabled for fast and isolated tests
-- `prod`: Docker Compose integration disabled
+## Horizontal Scaling
 
-Set a profile with `SPRING_PROFILES_ACTIVE`.
+Milestone 14 adds a Docker Compose topology with three application instances
+(`rate-limiter-1`, `rate-limiter-2`, `rate-limiter-3`) behind an Nginx load
+balancer.
+
+Shared state is still enforced by Redis, so the global quota remains correct
+even when requests are routed to different instances.
 
 ## Run Locally
 
@@ -47,6 +49,54 @@ docker compose up -d
 curl http://localhost:8080/actuator/health
 ```
 
+## Run the Horizontally Scaled Stack
+
+Start the full multi-instance stack:
+
+```powershell
+docker compose up -d --build
+```
+
+> If you already have the app running from IntelliJ on port `8080`, stop it
+> first or change the published load-balancer port in `compose.yaml`.
+
+Endpoints:
+
+- Load balancer: `http://localhost:8080`
+- Instance 1: `http://localhost:8081`
+- Instance 2: `http://localhost:8082`
+- Instance 3: `http://localhost:8083`
+
+### Verify the Global Limit
+
+1. Create a client:
+
+```powershell
+curl -X POST "http://localhost:8080/clients" `
+  -H "Content-Type: application/json" `
+  -d '{"clientId":"multi-client","clientName":"Multi Client","requestsPerMinute":60,"burstCapacity":2,"enabled":true}'
+```
+
+2. Send requests through different instances or through the load balancer.
+   The quota should still be shared because all instances use the same Redis
+   token bucket:
+
+```powershell
+curl -X POST "http://localhost:8081/rate-limit/check" `
+  -H "Content-Type: application/json" `
+  -d '{"clientId":"multi-client","requestId":"req-1","timestamp":"2026-07-20T00:00:00Z"}'
+
+curl -X POST "http://localhost:8082/rate-limit/check" `
+  -H "Content-Type: application/json" `
+  -d '{"clientId":"multi-client","requestId":"req-2","timestamp":"2026-07-20T00:00:01Z"}'
+
+curl -X POST "http://localhost:8083/rate-limit/check" `
+  -H "Content-Type: application/json" `
+  -d '{"clientId":"multi-client","requestId":"req-3","timestamp":"2026-07-20T00:00:02Z"}'
+```
+
+The third request should be rejected if the burst capacity is `2`.
+
 ## Test
 
 ```powershell
@@ -57,6 +107,10 @@ curl http://localhost:8080/actuator/health
 
 - Kafka UI: `http://localhost:8085`
 - Redis Commander: `http://localhost:8086`
+- Load balancer: `http://localhost:8080`
+- Rate limiter instance 1: `http://localhost:8081`
+- Rate limiter instance 2: `http://localhost:8082`
+- Rate limiter instance 3: `http://localhost:8083`
 - PostgreSQL: `localhost:5433`
 - Redis: `localhost:6379`
 - Kafka: `localhost:9092`

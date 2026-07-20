@@ -1,0 +1,8 @@
+target
+.git
+.idea
+.vscode
+monitoring/grafana/data
+monitoring/prometheus/data
+*.log
+

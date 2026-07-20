@@ -1,0 +1,57 @@
+# ============================================================
+#  "perf" Spring profile – optimised for load testing
+#
+#  Activate with: --spring.profiles.active=perf
+#  or: -Dspring.profiles.active=perf
+# ============================================================
+
+spring:
+  # Stop Kafka consumers from starting – they compete for CPU cycles
+  # during load testing and are not needed to measure API throughput.
+  kafka:
+    listener:
+      auto-startup: false
+
+  # Reduce JPA / connection-pool noise
+  jpa:
+    show-sql: false
+    properties:
+      hibernate.generate_statistics: false
+
+# ── Server ────────────────────────────────────────────────────────────────────
+server:
+  tomcat:
+    threads:
+      # More worker threads so the accept-queue drains faster under burst load.
+      max: 1000
+      min-spare: 200
+    accept-count: 100000
+    max-connections: 100000
+
+# ── Observability ─────────────────────────────────────────────────────────────
+management:
+  metrics:
+    # HDR histograms (percentiles-histogram: true) are CPU-heavy under high RPS.
+    # Disable them for the performance profile; use plain timers instead.
+    distribution:
+      percentiles-histogram:
+        rate_limit_request_duration_seconds: false
+        rate_limit_redis_duration_seconds: false
+        rate_limit_kafka_publish_duration_seconds: false
+    enable:
+      jvm: false
+      process: false
+      system: false
+      tomcat: false
+      kafka: false
+      hikaricp: false
+
+# ── Logging ───────────────────────────────────────────────────────────────────
+logging:
+  level:
+    root: WARN
+    com.omoluabidotcom: WARN
+    org.springframework: WARN
+    io.lettuce: WARN
+    org.apache.kafka: WARN
+
